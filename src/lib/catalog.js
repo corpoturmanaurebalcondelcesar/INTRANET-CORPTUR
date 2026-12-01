@@ -1,6 +1,7 @@
 // Filas del Sheet (Oferentes + ProductosOfrecidos) + datos locales → catálogo único de items.
 // Las columnas se detectan por CONTENIDO del encabezado (no por posición): el Sheet puede reordenarse o crecer.
-import { colRaw, colv, linkOf, lista, mergeBy, parsePrecio, redIn, slug, unique, urlsIn, waNumber, webOf } from './parse';
+import { colRaw, colv, extractSocialLinks, linkOf, lista, mergeBy, parsePrecio, slug, unique, urlsIn, waNumber } from './parse';
+import { catsOf, parseCoords, vocationOf, zoneOf } from './zonas';
 import { driveId, nk } from './fotos';
 import { attachMedia } from './media';
 import { canonCategory, inferSection, normalizeSection } from '../data/sections';
@@ -10,7 +11,8 @@ export const F = {
   ops: {
     id: [/^id_operador$/, /^id$/],
     name: [/^(titulo|title|nombre_web)$/, /nombre_del_establecimiento/, /^nombre(_comercial|_operador|_oferente)?$/, /razon_social/],
-    tipo: [/tipo_de_servicio_turistico/, /^(tipo|categoria)$/],
+    tipo: [/tipo_de_servicio/, /^(tipo|categoria)$/],
+    coords: [/coordenadas/, /^(lat_?lng|georreferencia|ubicacion_gps|gps)$/],
     section: [/^(seccion|section|seccion_web)$/],
     cat: [/^(categoria_web|categoria_visible|category)$/],
     tag: [/^(etiqueta|tag|narrative_tag|narrativetag)$/],
@@ -48,16 +50,6 @@ export const F = {
 const OCULTOS = new Set(['inactivo', 'inactiva', 'suspendido', 'suspendida', 'retirado', 'cancelado', 'oculto', 'no', 'false', 'falso', '0']);
 const hidden = (estado) => OCULTOS.has(slug(estado));
 
-/** Reparte enlaces sueltos (a veces Sitio_Web trae el Instagram) en su red. */
-function distribute(urls) {
-  const out = {};
-  for (const u of urls) {
-    const k = /instagram\.com/i.test(u) ? 'instagram' : /facebook\.com|fb\.com/i.test(u) ? 'facebook' : /tiktok\.com/i.test(u) ? 'tiktok'
-      : /youtu\.?be/i.test(u) ? 'youtube' : /airbnb\.|airpaz\./i.test(u) ? 'airbnb' : /wa\.me|whatsapp\.com/i.test(u) ? 'wa' : 'web';
-    out[k] ??= u;
-  }
-  return out;
-}
 const sameOp = (a, b) => nk(a.title) === nk(b.title) || (a.opId && a.opId === b.opId);
 
 function operatorItem(r) {
@@ -66,26 +58,30 @@ function operatorItem(r) {
   if (!title || hidden(P('estado'))) return null;
   const tipo = P('tipo'), desc = P('desc'), about = P('about'), explicit = normalizeSection(P('section'));
   const segs = String(tipo).split('/').map((s) => s.trim()).filter(Boolean);
-  const raw = [P('web'), P('ig'), P('fb'), P('yt'), P('tt'), P('air')].flatMap((v) => { const u = urlsIn(v); return u.length ? u : [webOf(v)].filter(Boolean); });
-  const d = distribute(raw);
   const phone = P('phone'), price = parsePrecio(P('price')), loc = P('loc'), idRaw = P('id');
+  const links = extractSocialLinks(r, { nombre: title, phone });
+  const red = (rx) => links.otros.find((u) => rx.test(u)) ?? '';
   const legal = /^(activo|inactivo)$/i.test(P('legal')) ? '' : P('legal');
+  const capMax = parseInt(String(P('cap')).replace(/\D/g, ''), 10) || 0;
   return {
-    id: `sheet-${slug(idRaw || title)}`, opId: slug(idRaw), kind: 'oferente',
+    id: `sheet-${slug(idRaw || title)}`, opId: slug(idRaw), idOperador: idRaw, kind: 'oferente',
     section: explicit ?? inferSection(`${tipo} ${title}`), explicitSection: !!explicit,
     title, category: P('cat') || canonCategory(tipo) || 'Oferta local', tipo,
     narrativeTag: P('tag') || segs[1] || segs[0] || 'Manaure',
     shortDescription: desc || about, explicitDesc: !!colv(r, [F.ops.desc[0]]), longDescription: desc && about ? about : '',
-    location: loc, municipio: P('mun') || loc, capacity: P('cap') ? `Hasta ${P('cap')} personas` : '',
+    vinculo: about, location: loc, municipio: P('mun') || loc, capacity: capMax ? `Hasta ${capMax} personas` : '', capMax,
+    coords: parseCoords(colRaw(r, F.ops.coords)),
     legal, rnt: P('rnt'), ruta: '',
     price, priceText: price ? '' : P('price'),
+    links,
     contact: {
-      whatsapp: waNumber(P('wa'), phone, d.wa) || '',
-      phone: /\d{7}/.test(phone) ? phone : '',
+      whatsapp: waNumber(links.whatsapp) || '',
+      phone: links.phone,
       email: linkOf(P('mail')).replace(/^mailto:/, ''),
-      instagram: redIn(P('ig'), 'instagram\\.com') || d.instagram || '',
-      facebook: redIn(P('fb'), '(web\\.|m\\.)?facebook\\.com') || d.facebook || '',
-      youtube: d.youtube || '', tiktok: d.tiktok || '', airbnb: d.airbnb || '', web: d.web || '',
+      instagram: links.instagram,
+      facebook: red(/facebook|fb\.com/i), youtube: red(/youtu/i), tiktok: red(/tiktok/i),
+      airbnb: /airbnb\./i.test(links.bookingOrWeb) ? links.bookingOrWeb : '',
+      web: /airbnb\./i.test(links.bookingOrWeb) ? '' : links.bookingOrWeb,
     },
     folder: P('folder'), media: lista(P('photos')), audioSrc: P('audio'), videoSrc: P('video'),
     offers: [], source: 'sheet',
@@ -106,13 +102,14 @@ function offerFrom(r) {
       capacity: min && max ? `${min} a ${max} personas` : max ? `Hasta ${max} personas` : min ? `Desde ${min} personas` : '',
       price, priceText: price ? '' : P('tarifa'),
       includes: lista(P('incluye')), excludes: lista(P('noIncluye')), requirements: P('req'), operator: P('oper'),
+      capMin: +min || 0, capMax: +max || 0, cat: P('cat'),
     },
     photos, web: links.find((u) => !photos.includes(u)) ?? '',
   };
 }
 
 /** Oferentes + productos → items. Duplicados consolidados (mergeBy) y productos cruzados con su oferente. */
-export function buildCatalog(opRows = [], prodRows = []) {
+export function buildCatalog(opRows = [], prodRows = [], priceRows = []) {
   const merged = mergeBy(opRows.map(operatorItem).filter(Boolean), (o) => nk(o.opId || o.title), (p, x) => {
     p.contact = { ...x.contact, ...Object.fromEntries(Object.entries(p.contact).filter(([, v]) => v)) };
     p.media = unique([...p.media, ...x.media]);
@@ -127,6 +124,7 @@ export function buildCatalog(opRows = [], prodRows = []) {
     if (op) {
       op.offers.push(p.offer); op.media = unique([...op.media, ...p.photos]);
       if (!op.contact.web && p.web) op.contact.web = p.web;
+      p.offer.link = p.web;
       if (!op.ruta && /ruta|sendero|recorrido|camin/i.test(p.offer.title)) op.ruta = p.offer.title;
     } else extra.push({
       id: `sheet-prod-${p.offer.id}`, kind: 'oferta', section: inferSection(`${p.cat} ${p.offer.title}`), title: p.offer.title, category: canonCategory(p.cat) || p.cat || 'Oferta local',
@@ -134,13 +132,36 @@ export function buildCatalog(opRows = [], prodRows = []) {
       price: p.offer.price, priceText: p.offer.priceText, contact: { whatsapp: '' }, folder: '', media: p.photos, offers: [p.offer], source: 'sheet',
     });
   }
+  applyPrecios(ops, byKey, priceRows);
   for (const o of ops) {
+    o.productos = o.offers.map(producto);
+    o.zona = zoneOf(o); o.vocacion = vocationOf(o); o.cats = catsOf(o);
     const prices = o.offers.map((x) => x.price).filter(Boolean);
     if (prices.length) { o.price = Math.min(...prices); o.priceFrom = prices.length > 1 && Math.min(...prices) !== Math.max(...prices); o.priceText = ''; }
   }
   const out = [...ops, ...extra];
   out.dup = merged.dup;
   return out;
+}
+
+const COP = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+/** Oferta → ficha pública de producto (tarifa en COP o "Consultar tarifa"). */
+export const producto = (o) => ({
+  id: o.id, nombre: o.title, categoria: o.cat ?? '', descripcion: o.description ?? '', duracion: o.duration ?? '',
+  capacidad: o.capacity ?? '', tarifa: o.price ? COP.format(o.price) : o.priceText && !/consultar/i.test(o.priceText) && o.priceText.length < 40 ? o.priceText : 'Consultar tarifa',
+  precio: o.price ?? null, unidad: o.unit ?? '', requisitos: o.requirements ?? '', incluye: o.includes ?? [], link: o.link ?? '',
+});
+
+/** Pestaña opcional "Precios" (ID_Operador, NombreProducto, PrecioUnitario, Unidad, Observaciones): completa tarifas o crea productos. */
+function applyPrecios(ops, byKey, rows) {
+  for (const r of rows) {
+    const op = byKey.get(slug(colv(r, [/^id_operador$/]))); const name = colv(r, [/^nombreproducto$/, /nombre_producto/]);
+    if (!op || !name) continue;
+    const price = parsePrecio(colv(r, [/precio_?unitario/, /^precio$/])), unit = colv(r, [/^unidad$/]), obs = colv(r, [/observaciones/]);
+    const ex = op.offers.find((o) => nk(o.title) === nk(name));
+    if (ex) { if (!ex.price && price) { ex.price = price; ex.priceText = ''; } ex.unit ||= unit; continue; }
+    op.offers.push({ id: slug(`${op.opId}-${name}`), title: name, description: obs, duration: '', capacity: colv(r, [/^cantidad$/]) ? `${colv(r, [/^cantidad$/])} ${unit}`.trim() : '', price, priceText: price ? '' : 'Por consultar', unit, includes: [], excludes: [], requirements: '', operator: op.title });
+  }
 }
 
 export const normalizeLocal = (it) => ({ kind: 'local', location: '', municipio: '', legal: '', rnt: '', ruta: '', capacity: '', price: null, priceText: '', contact: {}, offers: [], audioSrc: '', videoSrc: '', ...it, source: 'local' });

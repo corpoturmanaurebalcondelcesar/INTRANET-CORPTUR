@@ -101,3 +101,78 @@ export function mergeBy(list, keyFn, extend = () => {}) {
   }
   return { list: [...m.values()], dup };
 }
+
+/* ───────────── Canales digitales (deep-links móviles) ───────────── */
+export const WA_TEXT = (nombre) => `Hola ${nombre || ''}, los vi en el portal Destino Turístico Inteligente de Manaure Balcón del Cesar y quiero más información.`.replace(/\s+,/, ',');
+
+/** Celular colombiano → 57XXXXXXXXXX (10 dígitos iniciando en 3, con o sin 57). '' si no es móvil válido. */
+export function celularCO(v) {
+  const groups = String(v ?? '').split(/[/|;,]| y | o /i);
+  for (const g of groups) {
+    let d = g.replace(/\D/g, '');
+    if (d.startsWith('0057')) d = d.slice(2);
+    if (d.length === 12 && d.startsWith('573')) return d;
+    if (d.length === 10 && d.startsWith('3')) return `57${d}`;
+  }
+  return '';
+}
+const BARE = /(?:https?:\/\/)?(?:www\.)?(?:wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|chat\.whatsapp\.com|instagram\.com|instagr\.am|facebook\.com|fb\.com|m\.facebook\.com|tiktok\.com|youtube\.com|youtu\.be|airbnb\.[a-z.]+|hotelsync\.[a-z.]+|tripadvisor\.[a-z.]+|booking\.com)\/?[^\s,;|"<>]*/gi;
+// Dominios que no son canal del oferente (fotos, formularios, mapas, hojas internas).
+const NO_CANAL = /(^|\.)(google\.[a-z.]+|goo\.gl|gstatic\.com|googleusercontent\.com|forms\.gle|drive\.google|docs\.google|maps\.app\.goo\.gl|bit\.ly\/?$|appsheet\.com|imgur\.com|wikipedia\.org)$/i;
+const IMG = /\.(jpe?g|png|webp|gif|avif|heic|mp4|mov|pdf)(\?|#|$)/i;
+const httpify = (u) => (/^https?:\/\//i.test(u) ? u : `https://${u.replace(/^\/+/, '')}`);
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch { return ''; } };
+
+/** wa.me / api.whatsapp.com/send?phone= → https://wa.me/<num>?text=… (abre la app nativa en iOS/Android). */
+export function normalizeWhatsapp(u, nombre) {
+  let s = String(u ?? ''); try { s = decodeURIComponent(s); } catch { /* crudo */ }
+  if (/chat\.whatsapp\.com\//i.test(s)) return httpify(s.split(/[?#]/)[0]); // grupo/comunidad: se conserva
+  const num = (s.match(/phone=\+?(\d{10,15})/i) || s.match(/wa\.me\/\+?(\d{10,15})/i) || [])[1];
+  if (!num) return '';
+  const n = num.length === 10 && num.startsWith('3') ? `57${num}` : num;
+  const txt = (s.match(/[?&]text=([^&#]*)/i) || [])[1];
+  return `https://wa.me/${n}?text=${encodeURIComponent(txt ? txt.replace(/\+/g, ' ') : WA_TEXT(nombre))}`;
+}
+/** Perfil de Instagram limpio (sin igsh/utm/hl). */
+export function normalizeInstagram(u) {
+  try {
+    const x = new URL(httpify(u)); if (!/(^|\.)instagr(am\.com|\.am)$/i.test(x.hostname)) return '';
+    const path = x.pathname.replace(/\/+$/, '');
+    if (!path || path === '/') return '';
+    return `https://www.instagram.com${path}/`;
+  } catch { return ''; }
+}
+const cleanUrl = (u) => { try { const x = new URL(httpify(u)); [...x.searchParams.keys()].forEach((k) => /^(utm_|fbclid|igsh|igshid|si|mibextid|ref|hl)/i.test(k) && x.searchParams.delete(k)); return x.href; } catch { return ''; } };
+
+/**
+ * Escanea TODA la fila (columnas explícitas primero, luego el resto por si el CSV viene corrido) y clasifica canales:
+ * { whatsapp, instagram, bookingOrWeb, otros[], phone }. Fallback: celular de "1.4 Teléfono de contacto" → wa.me con texto.
+ */
+export function extractSocialLinks(row = {}, { nombre = '', phone = '' } = {}) {
+  const PRI = /whatsapp|instagram|sitio_web|^web$|airbnb|facebook|tiktok|youtube|reserva|booking|link|enlace|redes/;
+  const entries = Object.entries(row).sort(([a], [b]) => (PRI.test(b) ? 1 : 0) - (PRI.test(a) ? 1 : 0));
+  const links = { whatsapp: '', instagram: '', bookingOrWeb: '', otros: [], phone: '' };
+  const seen = new Set();
+  for (const [k, raw] of entries) {
+    const v = limpiar(raw); if (!v) continue;
+    const found = [...urlsIn(v), ...(v.match(BARE) ?? [])];
+    // Columna explícita con un dominio sin protocolo (ej. "miweb.com")
+    if (/sitio_web|^web$|reserva|booking/.test(k) && !found.length) { const w = webOf(v); if (w) found.push(w); }
+    if (/whatsapp/.test(k) && !found.length) { const n = celularCO(v); if (n) found.push(`https://wa.me/${n}`); }
+    for (const f of found) {
+      const u = httpify(f.replace(/[).,;]+$/, '')), h = host(u), id = u.toLowerCase().replace(/^https?:\/\/(www\.)?/, '').replace(/\/+$/, '');
+      if (!h || seen.has(id)) continue; seen.add(id);
+      if (/(^|\.)(wa\.me|whatsapp\.com)$/.test(h)) { links.whatsapp ||= normalizeWhatsapp(u, nombre); continue; }
+      if (/(^|\.)instagr(am\.com|\.am)$/.test(h)) { links.instagram ||= normalizeInstagram(u); continue; }
+      if (/(^|\.)(facebook\.com|fb\.com|tiktok\.com|youtube\.com|youtu\.be)$/.test(h)) { const c = cleanUrl(u); if (c && !links.otros.includes(c)) links.otros.push(c); continue; }
+      if (/(^|\.)(airbnb\.|hotelsync\.|tripadvisor\.|booking\.com)/.test(h)) { links.bookingOrWeb ||= cleanUrl(u); continue; }
+      if (NO_CANAL.test(h) || IMG.test(u)) continue;
+      // Dominio propio: solo desde columnas de canal (evita tomar enlaces sueltos de observaciones como web oficial).
+      if (PRI.test(k) || /web|url|sitio|pagina/.test(k)) links.bookingOrWeb ||= cleanUrl(u);
+    }
+  }
+  const tel = String(phone ?? '').trim();
+  if (!links.whatsapp) { const n = celularCO(tel); if (n) links.whatsapp = `https://wa.me/${n}?text=${encodeURIComponent(WA_TEXT(nombre))}`; }
+  links.phone = /\d{7}/.test(tel.replace(/\D/g, '')) ? tel.split(/[/|;]/)[0].trim() : '';
+  return links;
+}

@@ -68,7 +68,7 @@ export default function MediaGalleryModal({ item, onClose }) {
   return (
     <AnimatePresence>
       {item && (
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-50 grid place-items-center p-3 sm:p-6" style={{ background: 'rgb(var(--amb-bg-rgb) / 0.78)', backdropFilter: 'blur(6px)' }} onClick={onClose}>
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} className="fixed inset-0 z-[90] grid place-items-center p-3 sm:p-6" style={{ background: 'rgb(var(--amb-bg-rgb) / 0.78)', backdropFilter: 'blur(6px)' }} onClick={onClose}>
           <motion.div ref={dlg} role="dialog" aria-modal="true" aria-labelledby="modal-title" onClick={(e) => e.stopPropagation()} initial={{ opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 16, scale: 0.98 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="glass-strong grid max-h-[94svh] w-full max-w-6xl overflow-hidden rounded-[2rem] lg:grid-cols-[1.25fr_1fr]">
             <div className="flex min-h-0 flex-col gap-3 p-3 sm:p-4">
               <div className="relative grid min-h-[38svh] flex-1 place-items-center overflow-hidden rounded-2xl bg-black/40">

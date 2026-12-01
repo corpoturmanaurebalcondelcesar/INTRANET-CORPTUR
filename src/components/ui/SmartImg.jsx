@@ -11,8 +11,8 @@ export default function SmartImg({ media, folder, name, alt = '', className = ''
   const retry = () => { const id = m?.remote && driveId(m.name); if (id && src === m.url) setSrc(fotoAlt(id)); else setFailed(true); };
   if (!m || failed) return <div role="img" aria-label={alt || 'Sin imagen'} className={`grid place-items-center bg-white/5 text-xs t-muted ${className}`}>Sin imagen</div>;
   if (m.type === 'video') return (
-    <span className="relative block h-full w-full">
-      <video src={`${src}#t=0.1`} muted playsInline preload="metadata" controls={controls} aria-label={alt} onError={retry} className={className} />
+    <span className={controls ? 'relative block h-full w-full' : `relative block overflow-hidden ${className}`}>
+      <video src={`${src}#t=0.1`} muted playsInline preload="metadata" controls={controls} aria-label={alt} onError={retry} className={controls ? className : 'h-full w-full object-cover'} />
       {badge && !controls && <span className="pointer-events-none absolute inset-0 grid place-items-center"><span className="glass-chip grid h-12 w-12 place-items-center rounded-full"><Play size={20} className="ml-0.5 t-main" aria-hidden="true" /></span></span>}
     </span>
   );

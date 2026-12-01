@@ -5,6 +5,7 @@ export const cop = new Intl.NumberFormat('es-CO', { style: 'currency', currency:
 export const WA = String(import.meta.env?.VITE_WHATSAPP ?? '').replace(/\D/g, '');
 export const priceLabel = (it) => (it.price ? `${it.priceFrom ? 'Desde ' : ''}${cop.format(it.price)}` : it.priceText && it.priceText.length <= 28 ? it.priceText : '');
 export const waLink = (item) => {
+  if (item.links?.whatsapp) return item.links.whatsapp;
   const n = item.contact?.whatsapp || WA; if (!n) return '';
   return `https://wa.me/${n}?text=${encodeURIComponent(`Hola${item.title ? ` ${item.title}` : ''}, vi tu oferta en la web de Manaure Balcón del Cesar y quiero más información.`)}`;
 };

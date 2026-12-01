@@ -1,8 +1,8 @@
-@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Kaushan+Script&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Kaushan+Script&display=swap");
 @import "tailwindcss";
 
 @theme {
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Cormorant Garamond", ui-serif, Georgia, serif;
   --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-script: "Kaushan Script", cursive;
@@ -10,11 +10,12 @@
 
 /* Tokens ambientales (los reescribe useAmbientPalette con la paleta de la foto activa). Por defecto: esmeralda. */
 :root {
-  --amb-bg-rgb: 6 22 17; --amb-bg-2-rgb: 10 33 26;
-  --amb-glow-1-rgb: 18 105 77; --amb-glow-2-rgb: 108 78 20; --amb-glow-3-rgb: 36 66 48;
-  --amb-accent-rgb: 94 234 180; --amb-accent-2-rgb: 251 191 90; --amb-on-accent-rgb: 5 12 9;
-  --amb-text-rgb: 244 247 245; --amb-muted-rgb: 176 196 188;
-  --ambient-primary: 94 234 180; --ambient-secondary: 251 191 90; --ambient-glow: 18 105 77;
+  --amb-bg-rgb: 12 30 21; --amb-bg-2-rgb: 20 50 34;
+  --amb-glow-1-rgb: 30 92 60; --amb-glow-2-rgb: 120 84 24; --amb-glow-3-rgb: 36 66 48;
+  --amb-accent-rgb: 217 160 67; --amb-accent-2-rgb: 245 214 150; --amb-on-accent-rgb: 20 24 12;
+  --amb-text-rgb: 245 242 233; --amb-muted-rgb: 196 204 190;
+  --ambient-primary: 217 160 67; --ambient-secondary: 245 214 150; --ambient-glow: 30 92 60;
+  --dti-forest: #143222; --dti-mist: #f5f2e9; --dti-amber: #d9a043; --dti-wa: #1f9d55;
   color-scheme: dark;
 }
 html { scroll-behavior: smooth; background: rgb(var(--amb-bg-rgb)); }
@@ -43,12 +44,17 @@ body { margin: 0; font-family: var(--font-sans); color: rgb(var(--amb-text-rgb))
 
 @keyframes eq { 0%, 100% { transform: scaleY(0.25); } 50% { transform: scaleY(1); } }
 .eq-bar { transform-origin: bottom; animation: eq 0.9s ease-in-out infinite; }
-@keyframes mic-pulse { 0% { box-shadow: 0 0 0 0 rgb(var(--amb-accent-rgb) / 0.7); } 100% { box-shadow: 0 0 0 16px rgb(var(--amb-accent-rgb) / 0); } }
-.listening { animation: mic-pulse 1.2s ease-out infinite; }
-@media (prefers-reduced-motion: reduce) { .eq-bar { animation: none; transform: scaleY(0.6); } .listening { animation: none; box-shadow: 0 0 0 4px rgb(var(--amb-accent-rgb) / 0.5); } }
+@media (prefers-reduced-motion: reduce) { .eq-bar { animation: none; transform: scaleY(0.6); } }
 input[type="range"].seek { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 99px; background: rgb(255 255 255 / 0.16); }
 input[type="range"].seek::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: rgb(var(--amb-accent-rgb)); border: 2px solid rgb(var(--amb-bg-rgb)); }
 input[type="range"].seek::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: rgb(var(--amb-accent-rgb)); border: 2px solid rgb(var(--amb-bg-rgb)); }
 .no-scrollbar { scrollbar-width: none; } .no-scrollbar::-webkit-scrollbar { display: none; }
-.dti-panel { transition: transform 0.6s cubic-bezier(0.22, 0.8, 0.24, 1); }
+.dti-panel { transition: translate 0.55s cubic-bezier(0.22, 0.8, 0.24, 1), transform 0.55s cubic-bezier(0.22, 0.8, 0.24, 1), visibility 0.55s; overscroll-behavior: contain; }
+.dti-panel[data-open="false"] { visibility: hidden; }
+.snap-chips { scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.snap-chips > * { scroll-snap-align: start; }
+.pb-safe { padding-bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+.bottom-safe { bottom: max(0.75rem, env(safe-area-inset-bottom)); }
+.tap { min-height: 44px; min-width: 44px; }
+@media (max-width: 767px) { input, select, textarea { font-size: 16px !important; } }
 @media (prefers-reduced-motion: reduce) { .dti-panel { transition: none; } }

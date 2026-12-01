@@ -31,10 +31,10 @@ export default function Carrusel({ slides, children }) {
       </AnimatePresence>
       <div className="pointer-events-none absolute inset-0 -z-10" style={{ background: 'linear-gradient(to top, rgb(var(--amb-bg-rgb) / 0.95) 0%, rgb(var(--amb-bg-rgb) / 0.35) 45%, rgb(var(--amb-bg-rgb) / 0.55) 100%)' }} />
       <div className="amb-grid pointer-events-none absolute inset-0 -z-10 opacity-60" />
-      <div className="mx-auto flex w-full max-w-7xl flex-col justify-end gap-10 px-4 pb-14 pt-32 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
-        <div className="glass-strong max-w-xl rounded-[2rem] p-6 sm:p-8">
+      <div className="mx-auto flex w-full max-w-7xl flex-col justify-end gap-10 px-4 pb-10 pt-28 sm:pb-14 sm:pt-32 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
+        <div className="glass-strong max-w-xl rounded-[2rem] p-5 sm:p-8">
           {children}
-          <div aria-live={pause ? 'polite' : 'off'} className="mt-5 min-h-[9.5rem]">
+          <div aria-live={pause ? 'polite' : 'off'} className="mt-4 min-h-[7.5rem] sm:min-h-[9.5rem]">
             <AnimatePresence mode="wait">
               {s && (
                 <motion.div key={s.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.45 }}>
@@ -70,7 +70,7 @@ export default function Carrusel({ slides, children }) {
           </ul>
         )}
       </div>
-      <a href="#dti" aria-label="Ir al asistente del destino" className="glass-chip ring-focus absolute bottom-4 left-1/2 hidden h-10 w-10 -translate-x-1/2 place-items-center rounded-full t-main sm:grid">
+      <a href="#territorio" aria-label="Ir al mapa del territorio" className="glass-chip ring-focus absolute bottom-4 left-1/2 hidden h-10 w-10 -translate-x-1/2 place-items-center rounded-full t-main sm:grid">
         <motion.span animate={reduce ? undefined : { y: [0, 4, 0] }} transition={{ duration: 1.8, repeat: Infinity }}><ArrowDown size={18} aria-hidden="true" /></motion.span>
       </a>
     </section>
