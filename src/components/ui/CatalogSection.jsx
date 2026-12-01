@@ -1,19 +1,29 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, useInView } from 'framer-motion';
 import CategoryFilter from './CategoryFilter';
 import ExperienceCard from './ExperienceCard';
+import { PRIORITY, useAmbientClaim } from '../../hooks/useAmbientPalette';
 
-export default function CatalogSection({ id, title, intro, items, onOpen, filterable = false }) {
+export default function CatalogSection({ id, index, eyebrow, title, intro, items, onOpen, filterable = true, children }) {
+  const ref = useRef(null);
+  const inView = useInView(ref, { amount: 0.25 });
   const [cat, setCat] = useState(null);
-  const cats = [...new Set(items.map((x) => x.category))];
-  const shown = cat ? items.filter((x) => x.category === cat) : items;
+  const cats = useMemo(() => [...new Set(items.map((x) => x.category))], [items]);
+  const shown = cat && cats.includes(cat) ? items.filter((x) => x.category === cat) : items;
+  useAmbientClaim(`sec:${id}`, items.find((x) => x.cover)?.cover, PRIORITY.section, inView);
+  if (!items.length) return null;
   return (
-    <section id={id} aria-labelledby={`${id}-t`} className="mx-auto max-w-6xl scroll-mt-16 px-4 py-14">
-      <h2 id={`${id}-t`} className="font-display text-3xl font-extrabold text-white">{title}</h2>
-      {intro && <p className="mt-2 max-w-2xl text-slate-400">{intro}</p>}
-      {filterable && cats.length > 1 && <div className="mt-5"><CategoryFilter categories={cats} value={cat} onChange={setCat} /></div>}
-      <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((it) => <ExperienceCard key={it.id} item={it} onOpen={onOpen} />)}
-      </div>
+    <section ref={ref} id={id} aria-labelledby={`${id}-t`} className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-6 lg:px-8">
+      <motion.header initial={{ opacity: 0, y: 20 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-60px' }} transition={{ duration: 0.6 }} className="max-w-3xl">
+        <p className="hud-label t-accent">{index ? `${String(index).padStart(2, '0')} — ` : ''}{eyebrow}</p>
+        <h2 id={`${id}-t`} className="mt-3 font-display text-4xl font-extrabold leading-[1.05] tracking-tight t-main sm:text-5xl">{title}</h2>
+        {intro && <p className="mt-4 max-w-2xl text-lg leading-relaxed t-muted">{intro}</p>}
+      </motion.header>
+      {children}
+      {filterable && cats.length > 1 && <div className="mt-8"><CategoryFilter categories={cats} value={cat} onChange={setCat} /></div>}
+      <motion.div layout className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <AnimatePresence mode="popLayout">{shown.map((it, i) => <ExperienceCard key={it.id} item={it} index={i} onOpen={onOpen} />)}</AnimatePresence>
+      </motion.div>
     </section>
   );
 }

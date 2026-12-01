@@ -1,12 +1,18 @@
 import { MotionConfig } from 'framer-motion';
+import ErrorBoundary from './components/ErrorBoundary';
+import AmbientBackground from './components/ui/AmbientBackground';
+import { AmbientProvider } from './hooks/useAmbientPalette';
 import Home from './pages/Home';
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="min-h-svh bg-slate-950 font-sans selection:bg-emerald-400 selection:text-slate-950">
-        <Home />
-      </div>
-    </MotionConfig>
+    <ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <AmbientProvider>
+          <AmbientBackground />
+          <div className="relative min-h-svh font-sans"><Home /></div>
+        </AmbientProvider>
+      </MotionConfig>
+    </ErrorBoundary>
   );
 }

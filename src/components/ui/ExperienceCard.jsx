@@ -1,29 +1,48 @@
-import { motion } from 'framer-motion';
-import { Images, Music2 } from 'lucide-react';
+import { useState } from 'react';
+import { motion, useMotionTemplate, useMotionValue, useReducedMotion, useSpring } from 'framer-motion';
+import { Images, MapPin, Music2, Play } from 'lucide-react';
 import SmartImg from './SmartImg';
+import { priceLabel } from './Contacto';
+import { mediaCounts } from '../../lib/media';
+import useImagePalette from '../../hooks/useImagePalette';
+import { useAmbientHover } from '../../hooks/useAmbientPalette';
 
-export default function ExperienceCard({ item, onOpen }) {
-  const cover = item.media[0];
+export default function ExperienceCard({ item, onOpen, index = 0 }) {
+  const reduce = useReducedMotion();
+  const [active, setActive] = useState(false);
+  const hover = useAmbientHover(`card:${item.id}`, item.cover);
+  const pal = useImagePalette(item.cover, active); // glow propio de la tarjeta, solo al hover/foco
+  const { photos, videos } = mediaCounts(item), price = priceLabel(item);
+  const rx = useSpring(useMotionValue(0), { stiffness: 220, damping: 22 }), ry = useSpring(useMotionValue(0), { stiffness: 220, damping: 22 });
+  const transform = useMotionTemplate`perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg)`;
+  const move = (e) => { if (reduce || e.pointerType !== 'mouse') return; const r = e.currentTarget.getBoundingClientRect(); ry.set(((e.clientX - r.left) / r.width - 0.5) * 7); rx.set(-((e.clientY - r.top) / r.height - 0.5) * 7); };
+  const leave = () => { rx.set(0); ry.set(0); };
   return (
-    <motion.article initial={{ opacity: 0, y: 16 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
-      className="group overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">
-      <button type="button" onClick={() => onOpen(item)} aria-label={`Ver detalle de ${item.title}`}
-        className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
-        <div className="relative aspect-[4/3] overflow-hidden bg-slate-800">
-          {cover
-            ? <SmartImg folder={item.folder} name={cover} alt={`${item.title}, Manaure`} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
-            : <div className="grid h-full place-items-center text-slate-600"><Images aria-hidden /></div>}
-          <span className="absolute left-3 top-3 rounded-full bg-slate-950/70 px-3 py-1 text-xs text-emerald-300 backdrop-blur">{item.narrativeTag}</span>
-          <span className="absolute bottom-3 right-3 flex gap-2 text-xs text-white">
-            {item.media.length > 1 && <span className="flex items-center gap-1 rounded-full bg-slate-950/70 px-2 py-1"><Images size={14} aria-hidden />{item.media.length}</span>}
-            {item.audioSrc && <span className="flex items-center gap-1 rounded-full bg-slate-950/70 px-2 py-1"><Music2 size={14} aria-hidden />Audio</span>}
-          </span>
-        </div>
-        <div className="p-4">
-          <h3 className="font-display text-lg font-bold text-white">{item.title}</h3>
-          <p className="mt-1 line-clamp-3 text-sm text-slate-400">{item.shortDescription}</p>
-        </div>
-      </button>
+    <motion.article layout initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.96 }} viewport={{ once: true, margin: '-40px' }} transition={{ duration: 0.5, delay: Math.min(index, 5) * 0.05, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.div style={{ transform, '--cg': pal.accent.join(' ') }} onPointerMove={move} onPointerLeave={leave}>
+        <button type="button" onClick={() => onOpen(item)} aria-label={`Ver detalle de ${item.title}`}
+          onPointerEnter={(e) => { setActive(true); hover.onPointerEnter(e); }} onPointerLeave={(e) => { setActive(false); hover.onPointerLeave(e); }}
+          onFocus={(e) => { setActive(true); hover.onFocus(e); }} onBlur={(e) => { setActive(false); hover.onBlur(e); }}
+          className="glass ring-focus group block w-full overflow-hidden rounded-3xl text-left transition-[box-shadow,border-color] duration-500 hover:border-[rgb(var(--cg)/0.65)] hover:shadow-[0_28px_80px_-28px_rgb(var(--cg)/0.85)] focus-visible:border-[rgb(var(--cg)/0.65)]">
+          <div className="relative aspect-[4/3] overflow-hidden bg-black/30">
+            <SmartImg media={item.cover} alt={`${item.title}, Manaure`} badge className="h-full w-full object-cover transition duration-700 group-hover:scale-[1.06]" />
+            <span className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(to top, rgb(var(--amb-bg-rgb) / 0.75), transparent 55%)' }} />
+            <span className="glass-chip hud-label absolute left-3 top-3 rounded-full px-3 py-1.5 t-accent">{item.narrativeTag}</span>
+            <span className="absolute bottom-3 right-3 flex gap-2 text-xs t-main">
+              {photos > 1 && <span className="glass-chip flex items-center gap-1 rounded-full px-2.5 py-1"><Images size={13} aria-hidden="true" />{photos}</span>}
+              {videos > 0 && <span className="glass-chip flex items-center gap-1 rounded-full px-2.5 py-1"><Play size={13} aria-hidden="true" />{videos > 1 ? videos : 'Video'}</span>}
+              {item.audio && <span className="glass-chip flex items-center gap-1 rounded-full px-2.5 py-1"><Music2 size={13} aria-hidden="true" />Canto</span>}
+            </span>
+            {price && <span className="bg-accent absolute bottom-3 left-3 rounded-full px-3 py-1 text-xs font-semibold">{price}</span>}
+          </div>
+          <div className="space-y-2 p-5">
+            <p className="hud-label t-muted">{item.category}</p>
+            <h3 className="font-display text-xl font-bold leading-snug t-main">{item.title}</h3>
+            {item.shortDescription && <p className="line-clamp-3 text-sm leading-relaxed t-muted">{item.shortDescription}</p>}
+            {item.location && <p className="flex items-center gap-1.5 text-xs t-muted"><MapPin size={13} className="shrink-0 t-accent" aria-hidden="true" /><span className="truncate">{item.location}</span></p>}
+          </div>
+        </button>
+      </motion.div>
     </motion.article>
   );
 }

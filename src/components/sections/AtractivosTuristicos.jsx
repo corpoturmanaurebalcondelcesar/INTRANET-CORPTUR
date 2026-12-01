@@ -1,6 +1,5 @@
 import CatalogSection from '../ui/CatalogSection';
-import { attractions, birds } from '../../data/attractions';
+import { useSection } from '../../lib/sheets';
 export default function AtractivosTuristicos({ onOpen }) {
-  return <CatalogSection id="atractivos" title="Atractivos turísticos" filterable onOpen={onOpen}
-    intro="Plazas, aguas cristalinas, miradores y el catálogo de aves de la Serranía del Perijá." items={[...attractions, ...birds]} />;
+  return <CatalogSection id="atractivos" index={2} eyebrow="Atractivos turísticos" title="Plazas, aguas cristalinas y miradores" onOpen={onOpen} items={useSection('AtractivosTuristicos')} intro="Los lugares que no te puedes perder en Manaure, Balcón del Cesar." />;
 }

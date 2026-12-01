@@ -1,14 +1,20 @@
-import { useState } from 'react';
-import { mediaCandidates } from '../../lib/media';
+import { useEffect, useMemo, useState } from 'react';
+import { Play } from 'lucide-react';
+import { driveId, fotoAlt, resolveFile } from '../../lib/fotos';
 
-// Prueba extensiones sucesivas si la imagen no carga (el nombre en el catálogo puede ir sin extensión).
-export default function SmartImg({ folder, name, alt, className = '', lazy = true }) {
-  const urls = mediaCandidates(folder, name);
-  const [i, setI] = useState(0);
-  if (i >= urls.length)
-    return <div role="img" aria-label={alt} className={`grid place-items-center bg-slate-800 text-xs text-slate-500 ${className}`}>Sin imagen</div>;
-  return (
-    <img src={urls[i]} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async"
-      onError={() => setI((n) => n + 1)} className={className} />
+/** Medio local (imagen o video) o remoto. Acepta `media` ({url,type}) ya resuelto, o `folder` + `name` (con/sin extensión). Los videos muestran su primer cuadro. */
+export default function SmartImg({ media, folder, name, alt = '', className = '', lazy = true, controls = false, badge = false }) {
+  const m = useMemo(() => media ?? resolveFile(folder, name), [media, folder, name]);
+  const [src, setSrc] = useState(m?.url);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setSrc(m?.url); setFailed(false); }, [m?.url]);
+  const retry = () => { const id = m?.remote && driveId(m.name); if (id && src === m.url) setSrc(fotoAlt(id)); else setFailed(true); };
+  if (!m || failed) return <div role="img" aria-label={alt || 'Sin imagen'} className={`grid place-items-center bg-white/5 text-xs t-muted ${className}`}>Sin imagen</div>;
+  if (m.type === 'video') return (
+    <span className="relative block h-full w-full">
+      <video src={`${src}#t=0.1`} muted playsInline preload="metadata" controls={controls} aria-label={alt} onError={retry} className={className} />
+      {badge && !controls && <span className="pointer-events-none absolute inset-0 grid place-items-center"><span className="glass-chip grid h-12 w-12 place-items-center rounded-full"><Play size={20} className="ml-0.5 t-main" aria-hidden="true" /></span></span>}
+    </span>
   );
+  return <img src={src} alt={alt} loading={lazy ? 'lazy' : 'eager'} decoding="async" onError={retry} className={className} />;
 }

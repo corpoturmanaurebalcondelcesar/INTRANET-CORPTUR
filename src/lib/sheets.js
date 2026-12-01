@@ -1,130 +1,89 @@
-import { useEffect, useState } from 'react';
-import { SEED } from '../data/oferta';
-import { driveId } from './fotos';
-import { mapear, parseCSV, parsePrecio, slug } from './parse';
+// CMS headless: lee en vivo el Google Sheet público "SI OfertaTuristica" (Google Visualization API → CSV, sin API keys),
+// con caché en localStorage (carga instantánea) y respaldo local (src/data) si la red o la hoja fallan.
+import { useMemo, useSyncExternalStore } from 'react';
+import { parseCSV, toObjects } from './parse';
+import { buildCatalog, finalize, mergeCatalog, normalizeLocal } from './catalog';
+import { OPERADORES_RESPALDO } from '../data/oferta';
+import { attractions, birds } from '../data/attractions';
+import { accommodations } from '../data/accommodations';
+import { sportsServices } from '../data/sportsServices';
+import { magicalPlaces } from '../data/magicalPlaces';
+import { heroSlides } from '../data/hero';
+import { SECTION_ORDER } from '../data/sections';
 
-export { slug };
+const E = import.meta.env ?? {};
+export const SHEET_ID = E.VITE_SHEET_ID || '1JwhIIdMvPJdJQhKNM4PeBbRZy-E6y4UVIoXRlwaUdeE';
+const TIMEOUT = 8000, REFRESH = 5 * 60_000, KEY = 'corptur:catalog:v2', MAX_AGE = 24 * 3600_000;
 
-// Hoja "SI OfertaTuristica": pestañas Oferentes (operadores) y ProductosOfrecidos (oferta), ambas con IMPORTRANGE.
-// La hoja debe estar compartida como lector ("Cualquier persona con el enlace"), o usa las URL "Publicar en la web".
-const E = import.meta.env;
-const ID = E.VITE_SHEET_ID;
-const fuente = (nombre, gid, url) =>
-  url || `https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:csv&headers=1&${gid ? `gid=${gid}` : `sheet=${encodeURIComponent(nombre)}`}`;
-const URL_OPERADORES = fuente(E.VITE_TAB_OPERADORES ?? 'Oferentes', E.VITE_GID_OPERADORES, E.VITE_URL_OPERADORES);
-const URL_OFERTA = fuente(E.VITE_TAB_OFERTA ?? 'ProductosOfrecidos', E.VITE_GID_OFERTA, E.VITE_URL_OFERTA);
-
-const CAMPOS = {
-  operadores: {
-    id: ['id-operador', 'id', 'codigo-operador', 'codigo'],
-    nombre: ['nombre-operador', 'nombre', 'operador', 'empresa', 'oferente', 'nombre-del-establecimiento-o-iniciativa-turistica'],
-    whatsapp: ['whatsapp', 'celular', 'telefono-contacto', 'telefono-de-contacto', 'telefono', 'movil', 'contacto'],
-    instagram: ['instagram', 'ig'], facebook: ['facebook', 'fb'],
-    web: ['web', 'sitio-web', 'pagina-web', 'sitio'],
-    redes: ['redes', 'redes-sociales', 'link-redes'],
-  },
-  oferta: {
-    id: ['id-producto', 'id'],
-    operador: ['id-operador', 'nombre-operador', 'operador'],
-    operadorNombre: ['nombre-operador'],
-    tipo: ['categoria-servicio', 'tipo-de-turismo', 'tipo', 'categoria'],
-    titulo: ['nombre-producto-servicio', 'nombre-producto', 'titulo', 'nombre'],
-    descripcion: ['descripcion-producto', 'descripcion'],
-    duracion: ['duracion-estimada', 'duracion'],
-    capMin: ['capacidad-minima'], capMax: ['capacidad-maxima'],
-    precio: ['tarifa-cop', 'tarifa', 'precio'],
-    incluye: ['incluye'], noIncluye: ['no-incluye'], requisitos: ['requisitos-turista', 'requisitos'],
-    estado: ['estado-oferta', 'estado', 'activo'],
-    foto: ['link', 'link-imagen', 'imagen', 'foto', 'fotos'], // celda con enlace(s) de Drive
-  },
+// Cada pestaña se pide por NOMBRE y, si falla o no trae las columnas esperadas, por gid (gviz devuelve la 1.ª hoja si el nombre no existe).
+const TABS = {
+  ops: { names: [E.VITE_TAB_OPERADORES || 'Oferentes'], gid: E.VITE_GID_OPERADORES ?? '2126561797', url: E.VITE_URL_OPERADORES, rx: /id_operador|nombre_del_establecimiento/ },
+  prods: { names: [E.VITE_TAB_OFERTA || 'ProductosOfrecidos', 'Productos Ofrecidos'], gid: E.VITE_GID_OFERTA ?? '', url: E.VITE_URL_OFERTA, rx: /nombre_producto/ },
 };
-const OCULTOS = ['inactivo', 'inactiva', 'suspendido', 'suspendida', 'retirado', 'cancelado', 'oculto', 'no', 'false', 'falso', '0'];
-const lista = (t) => t.split(/[|;\n]/).map((s) => s.trim()).filter(Boolean);
-const enlaces = (t) => t.split(/[\s,;|]+/).filter(Boolean);
-const red = (txt, dom) => txt.match(new RegExp(`https?://[^\\s,;|]*${dom}[^\\s,;|]*`, 'i'))?.[0] ?? '';
+const gviz = (q) => `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&headers=1&${q}&_=${Date.now()}`;
 
-export function construir(filasOperadores, filasOferta) {
-  const ops = mapear(filasOperadores, CAMPOS.operadores);
-  const porClave = new Map();
-  ops.forEach((o) => { if (o.id) porClave.set(slug(o.id), o); if (o.nombre) porClave.set(slug(o.nombre), o); });
-
-  return mapear(filasOferta, CAMPOS.oferta)
-    .filter((o) => o.titulo && !OCULTOS.includes(slug(o.estado)))
-    .map((o, i) => {
-      const op = porClave.get(slug(o.operador)) ?? {};
-      const fotos = enlaces(o.foto).filter((u) => driveId(u) || /^https?:/.test(u) || /\.(jpe?g|png|webp|avif)$/i.test(u));
-      const precio = parsePrecio(o.precio);
-      return {
-        id: o.id || String(i + 1),
-        tipo: o.tipo || 'Otros',
-        oferente: op.nombre || o.operadorNombre || o.operador || 'Oferente local',
-        titulo: o.titulo,
-        descripcion: o.descripcion,
-        duracion: o.duracion,
-        capacidad: o.capMin && o.capMax ? `${o.capMin} a ${o.capMax} personas` : o.capMax ? `Hasta ${o.capMax} personas` : o.capMin ? `Desde ${o.capMin} personas` : '',
-        incluye: lista(o.incluye),
-        noIncluye: lista(o.noIncluye),
-        requisitos: o.requisitos,
-        precio,
-        precioTexto: precio ? '' : o.precio,
-        unidad: '',
-        foto: fotos[0] ?? '',
-        fotos,
-        whatsapp: op.whatsapp ?? '',
-        instagram: op.instagram || red(op.redes ?? '', 'instagram\\.com'),
-        facebook: op.facebook || red(op.redes ?? '', 'facebook\\.com'),
-        web: op.web ?? '',
-      };
-    });
+async function fetchCSV(url, rx) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), TIMEOUT);
+  try {
+    const r = await fetch(url, { signal: ac.signal, cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const t = await r.text();
+    if (/^\s*<(!doctype|html)/i.test(t)) throw new Error('La hoja no es pública (Google devolvió una página HTML)');
+    const rows = toObjects(parseCSV(t));
+    if (rx && (!rows.length || !rx.test(Object.keys(rows[0]).join(' ')))) throw new Error('columnas no encontradas');
+    return rows;
+  } finally { clearTimeout(to); }
+}
+async function fetchTab(tab) {
+  const tries = [tab.url, ...tab.names.map((n) => gviz(`sheet=${encodeURIComponent(n)}`)), tab.gid !== '' && gviz(`gid=${encodeURIComponent(tab.gid)}`)].filter(Boolean);
+  let err;
+  for (const u of tries) { try { return await fetchCSV(u, u === tab.url ? null : tab.rx); } catch (e) { err = e; } }
+  throw err ?? new Error('pestaña no encontrada');
 }
 
-export function agrupar(items) {
-  const tipos = new Map();
-  for (const it of items) {
-    const t = tipos.get(it.tipo) ?? new Map();
-    t.set(it.oferente, [...(t.get(it.oferente) ?? []), it]);
-    tipos.set(it.tipo, t);
+const LOCAL = [...attractions, ...birds, ...accommodations, ...sportsServices, ...magicalPlaces].map(normalizeLocal);
+const FALLBACK = buildCatalog(OPERADORES_RESPALDO, []);
+const HERO_LOCAL = finalize(heroSlides.map((h) => normalizeLocal({ ...h, section: 'HeroManaure', category: 'Inicio' })));
+
+const readCache = () => { try { const c = JSON.parse(localStorage.getItem(KEY)); return Array.isArray(c?.remote) && c.remote.length && Date.now() - c.t < MAX_AGE ? c : null; } catch { return null; } };
+const writeCache = (remote) => { try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), remote })); } catch { /* cuota o modo privado */ } };
+
+/** Une catálogo local + remoto y reparte por sección. Exportada para pruebas. */
+export function compute(remote, meta = {}) {
+  const items = finalize(mergeCatalog(LOCAL, remote));
+  const bySection = Object.fromEntries(SECTION_ORDER.map((s) => [s, []]));
+  items.forEach((it) => (bySection[it.section] ??= []).push(it));
+  const hero = bySection.HeroManaure.filter((h) => h.cover);
+  return { origin: 'respaldo', loading: false, error: '', updatedAt: 0, ...meta, items, bySection, hero: hero.length ? hero : HERO_LOCAL, ops: remote, dup: remote.dup ?? 0 };
+}
+
+const cached = typeof localStorage !== 'undefined' ? readCache() : null;
+let snap = compute(cached?.remote ?? FALLBACK, { origin: cached ? 'cache' : 'respaldo', loading: true, updatedAt: cached?.t ?? 0 });
+const subs = new Set();
+const set = (patch, remote) => { snap = remote ? compute(remote, { ...snap, ...patch }) : { ...snap, ...patch }; subs.forEach((f) => f()); };
+
+let started = false, last = 0;
+async function load() {
+  last = Date.now();
+  const [o, p] = await Promise.allSettled([fetchTab(TABS.ops), fetchTab(TABS.prods)]);
+  if (o.status === 'rejected') {
+    console.warn('[sheets] Oferentes no disponible; se usa caché/respaldo:', o.reason);
+    return set({ loading: false, error: String(o.reason?.message ?? o.reason) });
   }
-  return [...tipos].map(([tipo, of]) => ({ tipo, oferentes: [...of].map(([nombre, items]) => ({ nombre, items })) }));
+  const remote = buildCatalog(o.value, p.status === 'fulfilled' ? p.value : []);
+  if (!remote.length) return set({ loading: false, error: 'La hoja no devolvió oferentes activos' });
+  writeCache(remote);
+  set({ origin: 'hoja', loading: false, updatedAt: Date.now(), error: p.status === 'rejected' ? 'ProductosOfrecidos no disponible' : '' }, remote);
 }
-
-const KEY = 'manaure:oferta:v2';
-const REFRESH = 120_000;
-const leer = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
-
-async function traer(url, signal) {
-  const r = await fetch(url, { signal, cache: 'no-store' });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const t = await r.text();
-  if (/^\s*<(!doctype|html)/i.test(t)) throw new Error('La hoja no es pública (Google devolvió una página HTML)');
-  return parseCSV(t);
+function start() {
+  if (started || typeof window === 'undefined') return;
+  started = true; load(); setInterval(load, REFRESH);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - last > 30_000) load(); });
 }
+const subscribe = (f) => { subs.add(f); start(); return () => subs.delete(f); };
+const getSnap = () => snap;
 
-export function useOferta() {
-  const [estado, setEstado] = useState(() => {
-    const c = leer();
-    return { data: c?.data?.length ? c.data : SEED, cargando: !c, error: null, origen: c ? 'cache' : 'respaldo' };
-  });
-  useEffect(() => {
-    let ac;
-    const cargar = async () => {
-      ac?.abort(); ac = new AbortController();
-      const [ops, of] = await Promise.allSettled([traer(URL_OPERADORES, ac.signal), traer(URL_OFERTA, ac.signal)]);
-      if (ac.signal.aborted) return;
-      if (of.status === 'rejected') {
-        console.warn('Hoja de oferta no disponible, se usa caché/respaldo:', of.reason);
-        return setEstado((s) => ({ ...s, cargando: false, error: String(of.reason?.message ?? of.reason) }));
-      }
-      const data = construir(ops.status === 'fulfilled' ? ops.value : [], of.value);
-      if (!data.length) return setEstado((s) => ({ ...s, cargando: false, error: 'La hoja no devolvió productos activos' }));
-      try { localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), data })); } catch { /* cuota */ }
-      setEstado({ data, cargando: false, error: ops.status === 'rejected' ? 'Operadores no disponibles' : null, origen: 'hoja' });
-    };
-    cargar();
-    const iv = setInterval(cargar, REFRESH);
-    const vis = () => document.visibilityState === 'visible' && cargar();
-    document.addEventListener('visibilitychange', vis);
-    return () => { ac?.abort(); clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
-  }, []);
-  return estado;
-}
+/** { items, bySection, hero, origin: 'hoja'|'cache'|'respaldo', loading, error, updatedAt } */
+export const useCatalog = () => useSyncExternalStore(subscribe, getSnap, getSnap);
+export const useSection = (id) => { const c = useCatalog(); return useMemo(() => c.bySection[id] ?? [], [c, id]); };
+export const refreshCatalog = () => { set({ loading: true }); return load(); };
